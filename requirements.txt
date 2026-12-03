@@ -1,2 +1,5 @@
 nudenet==3.4.2
 opennsfw2[tf-keras]
+fastapi==0.165.0
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
