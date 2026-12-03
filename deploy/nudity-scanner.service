@@ -1,0 +1,25 @@
+[Unit]
+Description=Nudity Scanner API (ClassFollow)
+After=network.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www
+Group=www
+WorkingDirectory=/www/wwwroot/nudity-scanner
+Environment="OPENNSFW2_KERAS=tf-keras"
+Environment="OPENNSFW2_HOME=/www/wwwroot/nudity-scanner"
+Environment="HOME=/www/wwwroot/nudity-scanner"
+Environment="PYTHONDONTWRITEBYTECODE=1"
+Environment="TF_CPP_MIN_LOG_LEVEL=2"
+ExecStart=/www/wwwroot/nudity-scanner/venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000 --workers 1 --timeout-keep-alive 30
+Restart=always
+RestartSec=5
+TimeoutStartSec=180
+KillSignal=SIGINT
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
