@@ -1,0 +1,20 @@
+# Virtual environments
+venv/
+.venv/
+
+# Python bytecode / cache
+__pycache__/
+*.py[cod]
+
+# Local test images — may contain sensitive content, never commit them
+*.jpg
+*.jpeg
+*.png
+*.jfif
+*.webp
+
+# IDEs / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
