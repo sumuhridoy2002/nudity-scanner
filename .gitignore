@@ -13,6 +13,10 @@ __pycache__/
 *.jfif
 *.webp
 
+# Scan reports
+results.csv
+scan_results.csv
+
 # IDEs / OS
 .vscode/
 .idea/

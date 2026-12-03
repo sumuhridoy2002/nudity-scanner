@@ -34,6 +34,51 @@ def percentage(value):
     return f"{value * 100:.2f}%"
 
 
+def scan_image(detector, image_path):
+    """Run both models on an image and return (nsfw_score, detections)."""
+    nsfw_score = float(n2.predict_image(str(image_path)))
+    detections = detector.detect(str(image_path))
+    return nsfw_score, detections
+
+
+def classify_detections(detections):
+    """Split NudeNet detections into high-risk and moderate-risk lists."""
+    high_risk = []
+    moderate_risk = []
+
+    for item in detections:
+        label = item["class"]
+        score = float(item["score"])
+
+        if label in HIGH_RISK_LABELS:
+            if score >= NUDE_REVIEW_THRESHOLD:
+                high_risk.append(item)
+
+        elif label in MODERATE_LABELS:
+            if score >= NUDE_REVIEW_THRESHOLD:
+                moderate_risk.append(item)
+
+    return high_risk, moderate_risk
+
+
+def make_decision(nsfw_score, high_risk, moderate_risk):
+    """Return (decision, status) based on both models' signals."""
+    if (
+        any(float(x["score"]) >= NUDE_REJECT_THRESHOLD for x in high_risk)
+        or nsfw_score >= NSFW_REJECT_THRESHOLD
+    ):
+        return "NSFW / NUDITY DETECTED", "REJECT"
+
+    if (
+        high_risk
+        or moderate_risk
+        or nsfw_score >= NSFW_REVIEW_THRESHOLD
+    ):
+        return "POSSIBLE NSFW CONTENT", "MANUAL REVIEW"
+
+    return "NO STRONG NUDITY SIGNAL", "POSSIBLY SAFE"
+
+
 def main():
     print("\n" + "=" * 55)
     print("          LOCAL AI IMAGE MODERATION")
@@ -55,34 +100,14 @@ def main():
 
     try:
         print("[INFO] Running OpenNSFW2...")
-        nsfw_score = float(n2.predict_image(str(IMAGE_PATH)))
+        nsfw_score, detections = scan_image(detector, IMAGE_PATH)
         print("[OK] OpenNSFW2 completed")
-    except Exception as error:
-        print(f"[ERROR] OpenNSFW2: {error}")
-        return
-
-    try:
-        print("[INFO] Running NudeNet...")
-        detections = detector.detect(str(IMAGE_PATH))
         print("[OK] NudeNet completed")
     except Exception as error:
-        print(f"[ERROR] NudeNet detection: {error}")
+        print(f"[ERROR] Model scan failed: {error}")
         return
 
-    high_risk = []
-    moderate_risk = []
-
-    for item in detections:
-        label = item["class"]
-        score = float(item["score"])
-
-        if label in HIGH_RISK_LABELS:
-            if score >= NUDE_REVIEW_THRESHOLD:
-                high_risk.append(item)
-
-        elif label in MODERATE_LABELS:
-            if score >= NUDE_REVIEW_THRESHOLD:
-                moderate_risk.append(item)
+    high_risk, moderate_risk = classify_detections(detections)
 
     print("\n" + "=" * 55)
     print("                  SCAN RESULTS")
@@ -131,24 +156,7 @@ def main():
     print("                 FINAL DECISION")
     print("=" * 55)
 
-    if (
-        any(float(x["score"]) >= NUDE_REJECT_THRESHOLD for x in high_risk)
-        or nsfw_score >= NSFW_REJECT_THRESHOLD
-    ):
-        decision = "NSFW / NUDITY DETECTED"
-        status = "REJECT"
-
-    elif (
-        high_risk
-        or moderate_risk
-        or nsfw_score >= NSFW_REVIEW_THRESHOLD
-    ):
-        decision = "POSSIBLE NSFW CONTENT"
-        status = "MANUAL REVIEW"
-
-    else:
-        decision = "NO STRONG NUDITY SIGNAL"
-        status = "POSSIBLY SAFE"
+    decision, status = make_decision(nsfw_score, high_risk, moderate_risk)
 
     print(f"\nDecision : {decision}")
     print(f"Status   : {status}")

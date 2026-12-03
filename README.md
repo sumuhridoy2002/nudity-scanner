@@ -60,6 +60,17 @@ pip install -r requirements.txt
 python scan.py
 ```
 
+### Batch Testing
+
+To scan a whole folder of images (e.g. your own test set):
+
+```bash
+python batch_scan.py <folder>
+python batch_scan.py <folder> --csv results.csv
+```
+
+This prints one line per image (NSFW score, high/moderate detection counts, status), a summary at the end, and optionally writes a CSV report.
+
 ### Sample Output
 
 ```text
@@ -104,6 +115,7 @@ Thresholds can be adjusted at the top of `scan.py`:
 ```text
 nudity-scanner/
 ├── scan.py            # Main scanner — model loading, scoring, decision logic
+├── batch_scan.py      # Batch-scans a folder of images (testing tool)
 ├── requirements.txt   # Python dependencies
 └── README.md
 ```
