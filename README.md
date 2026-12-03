@@ -8,9 +8,8 @@
 - **Dual-model detection** — global NSFW score (OpenNSFW2) + body-part detection (NudeNet)
 - **Language agnostic** — plain HTTP + JSON, works from any stack
 - **Open CORS** — callable directly from browser apps
-- **Auto-generated docs** — interactive Swagger UI at `/docs`
 - **Private by design** — no cloud services, no external API calls
-- **Safe uploads** — 10 MB limit, strict content-type check, temp files cleaned up automatically
+- **Safe uploads** — 10 MB limit, strict image validation, temp files cleaned up automatically
 
 ## Requirements
 
@@ -39,8 +38,6 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 | URL | Purpose |
 | --- | --- |
 | `http://localhost:8000/scan` | Scan endpoint (POST) |
-| `http://localhost:8000/health` | Health check |
-| `http://localhost:8000/docs` | Interactive Swagger docs |
 
 > Startup loads both models (roughly 30–60 s depending on hardware). The very first run downloads model weights once; after that the service works fully offline.
 

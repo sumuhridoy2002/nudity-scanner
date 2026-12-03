@@ -3,10 +3,8 @@
 Run:
     uvicorn app:app --host 0.0.0.0 --port 8000
 
-Endpoints:
-    GET  /        -> service info
-    GET  /health  -> health check
-    POST /scan    -> upload an image (multipart field "file"), get a verdict
+Endpoint:
+    POST /scan -> upload an image (multipart field "file"), get a verdict
 
 Every scan returns exactly one of three statuses:
     "safe" | "manual_review" | "reject"
@@ -84,6 +82,9 @@ app = FastAPI(
     ),
     version="1.0.0",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
 app.add_middleware(
@@ -135,20 +136,6 @@ def summarize(items):
         }
         for item in sorted(items, key=lambda x: float(x["score"]), reverse=True)
     ]
-
-
-@app.get("/")
-def root():
-    return {
-        "service": "Nudity Scanner API",
-        "docs": "/docs",
-        "scan_endpoint": "POST /scan",
-    }
-
-
-@app.get("/health")
-def health():
-    return {"status": "ok", "models_loaded": len(models) == 1}
 
 
 @app.post("/scan")
