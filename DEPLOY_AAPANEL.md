@@ -7,7 +7,7 @@ Target: run the FastAPI service on the **same VPS** as ClassFollow, on loopback 
 ## 0. Before you start
 
 - VPS: x86_64 Linux, **2 GB+ RAM** (4 GB recommended), **4 GB+ free disk**.
-- Python **3.10+** (3.12 recommended).
+- Python **3.11+** (3.12 recommended).
 - aaPanel installed.
 - The service must listen on `127.0.0.1:8000`; **never expose port 8000 publicly**.
 - This guide uses systemd (recommended). The aaPanel Python Project GUI works too, but do not create a public domain/reverse proxy for this service.
@@ -21,7 +21,7 @@ df -h
 python3 --version
 ```
 
-If Python is below 3.10, install Python 3.12 from **aaPanel -> App Store -> Python Manager**, then use `PYTHON_BIN=...` in the install step.
+If Python is below 3.11, install Python 3.12 from **aaPanel -> App Store -> Python Manager**, then use `PYTHON_BIN=...` in the install step.
 
 ## 1. Clone the latest code
 
@@ -180,7 +180,7 @@ journalctl -u nudity-scanner -f
 | `ImportError: tf_keras` | `./venv/bin/pip install "opennsfw2[tf-keras]"` |
 | `libGL.so.1` | `apt install libgl1 libglib2.0-0` |
 | Killed / OOM | Add 2 GB swap; use 2 GB+ RAM; keep `--workers 1` |
-| Python below 3.10 | Install 3.12 via aaPanel Python Manager; rerun with `PYTHON_BIN` |
+| Python below 3.11 | Install 3.12 via aaPanel Python Manager; rerun with `PYTHON_BIN` |
 | Port 8000 in use | Run `ss -lntp` and use 3050 if needed; update `nudity_scanner_url` |
 | Model download fails | Upload `open_nsfw_weights.h5` manually (section 8) |
 | PHP gets `service` error | Run `curl` from the VPS shell; check `php-curl`, SELinux, URL |

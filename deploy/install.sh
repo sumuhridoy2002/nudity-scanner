@@ -14,8 +14,8 @@ cd "$APP_DIR"
 
 echo "== Python =="
 "$PYTHON_BIN" --version
-if ! "$PYTHON_BIN" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)'; then
-  echo "ERROR: Python 3.10+ is required."
+if ! "$PYTHON_BIN" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'; then
+  echo "ERROR: Python 3.11+ is required (3.12 recommended)."
   echo "Install Python 3.12 from aaPanel Python Manager, then run:"
   echo "  PYTHON_BIN=/www/server/python_manager/versions/3.12.x/bin/python3 bash deploy/install.sh"
   exit 1
