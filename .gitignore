@@ -18,6 +18,3 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Server logs
-*.log

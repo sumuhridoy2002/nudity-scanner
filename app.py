@@ -23,7 +23,6 @@ from typing import List
 
 import numpy as np
 import opennsfw2 as n2
-import uvicorn
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from nudenet import NudeDetector
@@ -90,12 +89,6 @@ async def lifespan(_app):
 
 
 app = FastAPI(
-    title="Nudity Scanner API",
-    description=(
-        "Local AI image moderation microservice. "
-        "Returns safe / manual_review / reject for every scanned image."
-    ),
-    version="1.0.0",
     lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
@@ -153,19 +146,33 @@ def summarize(items):
     ]
 
 
-@app.post("/scan")
-def scan(file: UploadFile = File(...)):
+def read_image_upload(file):
+    """Validate an uploaded file and return its bytes."""
     data = file.file.read()
     if not data:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Uploaded file is empty: {file.filename}",
+        )
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="Image too large (max 10 MB).")
-
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image too large (max 10 MB): {file.filename}",
+        )
     try:
         with Image.open(io.BytesIO(data)) as image:
             image.verify()
     except (UnidentifiedImageError, OSError):
-        raise HTTPException(status_code=400, detail="File must be an image.")
+        raise HTTPException(
+            status_code=400,
+            detail=f"File must be an image: {file.filename}",
+        )
+    return data
+
+
+@app.post("/scan")
+def scan(file: UploadFile = File(...)):
+    data = read_image_upload(file)
 
     suffix = Path(file.filename or "upload.jpg").suffix or ".jpg"
     tmp_path = None
@@ -204,28 +211,10 @@ def scan_batch(files: List[UploadFile] = File(...)):
             detail=f"Too many files (max {MAX_BATCH_FILES}).",
         )
 
-    uploads = []
-    for file in files:
-        data = file.file.read()
-        if not data:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Uploaded file is empty: {file.filename}",
-            )
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail=f"Image too large (max 10 MB): {file.filename}",
-            )
-        try:
-            with Image.open(io.BytesIO(data)) as image:
-                image.verify()
-        except (UnidentifiedImageError, OSError):
-            raise HTTPException(
-                status_code=400,
-                detail=f"File must be an image: {file.filename}",
-            )
-        uploads.append((file.filename or "upload.jpg", data))
+    uploads = [
+        (file.filename or "upload.jpg", read_image_upload(file))
+        for file in files
+    ]
 
     tmp_paths = []
     try:
@@ -260,7 +249,3 @@ def scan_batch(files: List[UploadFile] = File(...)):
             tmp_path.unlink(missing_ok=True)
 
     return {"count": len(results), "results": results}
-
-
-if __name__ == "__main__":
-    uvicorn.run("app:app", host="0.0.0.0", port=8000)
