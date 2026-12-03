@@ -4,7 +4,8 @@ Run:
     uvicorn app:app --host 0.0.0.0 --port 8000
 
 Endpoint:
-    POST /scan -> upload an image (multipart field "file"), get a verdict
+    POST /scan        -> single image (multipart field "file")
+    POST /scan/batch  -> up to 20 images (multipart field "files")
 
 Every scan returns exactly one of three statuses:
     "safe" | "manual_review" | "reject"
@@ -18,7 +19,9 @@ os.environ.setdefault("OPENNSFW2_KERAS", "tf-keras")
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import List
 
+import numpy as np
 import opennsfw2 as n2
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -47,6 +50,7 @@ NUDE_REJECT_THRESHOLD = 0.65
 NUDE_REVIEW_THRESHOLD = 0.40
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_BATCH_FILES = 20
 
 STATUS_SAFE = "safe"
 STATUS_MANUAL_REVIEW = "manual_review"
@@ -55,21 +59,32 @@ STATUS_REJECT = "reject"
 models = {}
 
 
-def _warm_up_nsfw_model():
-    """Load the OpenNSFW2 model at startup instead of on the first request."""
-    with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as tmp:
-        warmup_path = Path(tmp.name)
-    try:
-        Image.new("RGB", (224, 224), (0, 0, 0)).save(warmup_path, "JPEG")
-        n2.predict_image(str(warmup_path))
-    finally:
-        warmup_path.unlink(missing_ok=True)
+def predict_nsfw_scores(paths):
+    """Return OpenNSFW2 NSFW probabilities for a list of image paths.
+
+    tf-keras 2.22 runs single-sample inference (batch dim 1) 15-40 s per call,
+    while a batch of 2+ takes ~0.25 s. So we preprocess ourselves and always
+    predict with batch dim >= 2: a single image is duplicated and only the
+    first row is kept. BatchNorm inference is per-sample, so results are
+    identical either way.
+    """
+    images = []
+    for path in paths:
+        with Image.open(path) as image:
+            images.append(n2.preprocess_image(image, n2.Preprocessing.YAHOO))
+
+    batch = np.stack(images).astype("float32")
+    if batch.shape[0] == 1:
+        batch = np.concatenate([batch, batch], axis=0)
+
+    predictions = models["nsfw"].predict(batch, verbose=0)
+    return [float(row[1]) for row in predictions[: len(paths)]]
 
 
 @asynccontextmanager
 async def lifespan(_app):
     models["nude"] = NudeDetector()
-    _warm_up_nsfw_model()
+    models["nsfw"] = n2.make_open_nsfw_model()
     yield
     models.clear()
 
@@ -160,7 +175,7 @@ def scan(file: UploadFile = File(...)):
             tmp.write(data)
             tmp_path = Path(tmp.name)
 
-        nsfw_score = float(n2.predict_image(str(tmp_path)))
+        nsfw_score = predict_nsfw_scores([tmp_path])[0]
         detections = models["nude"].detect(str(tmp_path))
     except Exception as error:
         raise HTTPException(status_code=500, detail=f"Scan failed: {error}")
@@ -179,6 +194,72 @@ def scan(file: UploadFile = File(...)):
         "moderate": summarize(moderate_risk),
         "detections": summarize(detections),
     }
+
+
+@app.post("/scan/batch")
+def scan_batch(files: List[UploadFile] = File(...)):
+    if len(files) > MAX_BATCH_FILES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Too many files (max {MAX_BATCH_FILES}).",
+        )
+
+    uploads = []
+    for file in files:
+        data = file.file.read()
+        if not data:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Uploaded file is empty: {file.filename}",
+            )
+        if len(data) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Image too large (max 10 MB): {file.filename}",
+            )
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                image.verify()
+        except (UnidentifiedImageError, OSError):
+            raise HTTPException(
+                status_code=400,
+                detail=f"File must be an image: {file.filename}",
+            )
+        uploads.append((file.filename or "upload.jpg", data))
+
+    tmp_paths = []
+    try:
+        for filename, data in uploads:
+            suffix = Path(filename).suffix or ".jpg"
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                tmp.write(data)
+            tmp_paths.append(Path(tmp.name))
+
+        scores = predict_nsfw_scores(tmp_paths)
+
+        results = []
+        for (filename, _), tmp_path, nsfw_score in zip(uploads, tmp_paths, scores):
+            detections = models["nude"].detect(str(tmp_path))
+            high_risk, moderate_risk = classify(detections)
+            decision, status = decide(nsfw_score, high_risk, moderate_risk)
+            results.append(
+                {
+                    "filename": filename,
+                    "status": status,
+                    "decision": decision,
+                    "nsfw_score": round(nsfw_score, 4),
+                    "high_risk": summarize(high_risk),
+                    "moderate": summarize(moderate_risk),
+                    "detections": summarize(detections),
+                }
+            )
+    except Exception as error:
+        raise HTTPException(status_code=500, detail=f"Scan failed: {error}")
+    finally:
+        for tmp_path in tmp_paths:
+            tmp_path.unlink(missing_ok=True)
+
+    return {"count": len(results), "results": results}
 
 
 if __name__ == "__main__":

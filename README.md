@@ -5,11 +5,13 @@
 ## Features
 
 - **One endpoint, three statuses** — `safe` / `manual_review` / `reject`
+- **Fast inference** — batched model calls (~0.1–0.3 s/image instead of 15–40 s)
+- **Batch scanning** — scan up to 20 images in a single request
 - **Dual-model detection** — global NSFW score (OpenNSFW2) + body-part detection (NudeNet)
 - **Language agnostic** — plain HTTP + JSON, works from any stack
 - **Open CORS** — callable directly from browser apps
 - **Private by design** — no cloud services, no external API calls
-- **Safe uploads** — 10 MB limit, strict image validation, temp files cleaned up automatically
+- **Safe uploads** — 10 MB limit per image, strict image validation, temp files cleaned up automatically
 
 ## Requirements
 
@@ -37,7 +39,8 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 
 | URL | Purpose |
 | --- | --- |
-| `http://localhost:8000/scan` | Scan endpoint (POST) |
+| `http://localhost:8000/scan` | Single image scan (POST) |
+| `http://localhost:8000/scan/batch` | Batch scan, up to 20 images (POST) |
 
 > Startup loads both models (roughly 30–60 s depending on hardware). The very first run downloads model weights once; after that the service works fully offline.
 
@@ -81,8 +84,49 @@ curl -X POST http://localhost:8000/scan -F "file=@photo.jpg"
 | Code | Reason |
 | --- | --- |
 | `400` | File is not an image, or the upload is empty |
-| `413` | Image larger than 10 MB |
+| `413` | Image larger than 10 MB, or more than 20 files in a batch |
 | `500` | Model/detection failure |
+
+### `POST /scan/batch`
+
+Scan up to 20 images in one request (`multipart/form-data`, repeat the field name `files`). All images go through the NSFW model in a **single batched prediction**, so an album of 10 images is scanned in roughly 1–2 seconds instead of taking minutes with per-image calls.
+
+```bash
+curl -X POST http://localhost:8000/scan/batch \
+  -F "files=@photo1.jpg" -F "files=@photo2.jpg" -F "files=@photo3.jpg"
+```
+
+**Success response** (HTTP 200):
+
+```json
+{
+  "count": 3,
+  "results": [
+    {
+      "filename": "photo1.jpg",
+      "status": "safe",
+      "decision": "NO STRONG NUDITY SIGNAL",
+      "nsfw_score": 0.0046,
+      "high_risk": [],
+      "moderate": [],
+      "detections": []
+    },
+    {
+      "filename": "photo2.jpg",
+      "status": "manual_review",
+      "decision": "POSSIBLE NSFW CONTENT",
+      "nsfw_score": 0.4068,
+      "high_risk": [],
+      "moderate": [
+        { "label": "BELLY_EXPOSED", "score": 0.6637, "box": [176, 150, 56, 56] }
+      ],
+      "detections": []
+    }
+  ]
+}
+```
+
+Each entry uses exactly the same three statuses as `/scan`: `safe`, `manual_review`, `reject`. If any file is invalid or too large, the whole request fails with `400`/`413` naming the offending file.
 
 ## Usage from PHP / Laravel
 
@@ -115,6 +159,16 @@ $response = Http::attach('file', file_get_contents($path), 'photo.jpg')
     ->post('http://localhost:8000/scan');
 
 $status = $response->json('status'); // "safe" | "manual_review" | "reject"
+```
+
+Batch (multiple images in one request):
+
+```php
+$request = Http::asMultipart();
+foreach ($paths as $path) {
+    $request = $request->attach('files', file_get_contents($path), basename($path));
+}
+$results = $request->post('http://localhost:8000/scan/batch')->json('results');
 ```
 
 ## Configuration
